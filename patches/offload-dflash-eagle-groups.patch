@@ -38,13 +38,19 @@ Verified on this card: boot line shows eagle groups [8]; the warning fires
 for group 8 (128 vs 2,176 tokens, 17x) on KVarN + connector and stays
 silent on configs with uniform chunk sizes.
 
---- exported from cpuchip/vllm b4131ad0c (offload-dflash-eagle-groups); regenerate with scripts/export-patch.sh, do not edit ---
+Kind: fix
+What: OffloadingConnector under dflash flagged every KV group as draft attention (fork #33)
+Upstream: none yet
+Cut-against: 0.32.0
+Retires-when: upstream PR
+
+--- exported from 8546a63e1 (offload-dflash-eagle-groups); regenerate with scripts/export-patch.sh, do not edit ---
 
 diff --git a/distributed/kv_transfer/kv_connector/v1/offloading/scheduler.py b/distributed/kv_transfer/kv_connector/v1/offloading/scheduler.py
-index 2fb3c5bb9..5cfae6d65 100644
+index 806267dcf..d1c3b933c 100644
 --- a/distributed/kv_transfer/kv_connector/v1/offloading/scheduler.py
 +++ b/distributed/kv_transfer/kv_connector/v1/offloading/scheduler.py
-@@ -322,6 +322,35 @@
+@@ -330,6 +330,35 @@
                          f"({retention_interval}) must be a multiple of "
                          f"tokens_per_chunk ({config.tokens_per_chunk})."
                      )
