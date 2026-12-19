@@ -370,8 +370,22 @@ qwen38-local:
 
 > [!TIP]
 > **Chọn chế độ sampling đúng cho từng tác vụ:**
-> - **Đọc hiểu & phân tích sâu (Thinking ON):** `temperature=0.6`, `top_p=0.95`, `top_k=20`, `presence_penalty=0.5`, `max_tokens>=4096`, kèm `extra_body={"thinking_token_budget": 2048, "chat_template_kwargs": {"enable_thinking": True, "reasoning_effort": "medium"}}`. Với JSON phân tích, đặt **dẫn chứng nguyên văn trước — kết luận sau** và dùng `response_format={"type": "json_object"}`.
-> - **Trích xuất nhanh không thinking (Non-Thinking):** Qwen3.8 KHÔNG đọc `/no_think` trong prompt text! Phải tắt qua `extra_body={"chat_template_kwargs": {"enable_thinking": False}}` kèm `temperature=0.0` và `presence_penalty=0.2` (tránh kết hợp `enable_thinking=True` với `temperature=0.0–0.2` gây lặp hoặc hết `max_tokens` khi đang `<think>`).
+> - **Đọc hiểu & phân tích sâu (Thinking ON):** `temperature=0.6`, `top_p=0.95`, `top_k=20`, `presence_penalty=0.5`, `max_tokens>=4096`, kèm `extra_body={"thinking_token_budget": 2048, "chat_template_kwargs": {"enable_thinking": True, "reasoning_effort": "medium"}}`. Với JSON phân tích, đặt **dẫn chứng nguyên văn trước — kết luận sau** và dùng `response_format={"type": "json_object"}` (hoặc `json_schema`, xem cảnh báo `enum` bên dưới).
+> - **Trích xuất nhanh / kiểm định ngắn không thinking (Non-Thinking):** Qwen3.8 KHÔNG đọc `/no_think` trong prompt text! Phải tắt qua `extra_body={"chat_template_kwargs": {"enable_thinking": False}}` kèm `temperature=0.0` và `presence_penalty=0.2` (tránh kết hợp `enable_thinking=True` với `temperature=0.0–0.2` gây lặp hoặc hết `max_tokens` khi đang `<think>`).
+
+> [!IMPORTANT]
+> **Luôn liệt kê tên trường & giá trị `enum` ngay trong prompt khi dùng `response_format: json_schema`:**
+> - `xgrammar` / vLLM chỉ **ép mặt nạ token đầu ra**, **không** tự chèn danh sách `enum` vào prompt. Thiếu mô tả `enum` trong prompt khiến mô hình trích đúng dẫn chứng nhưng vẫn chọn sai nhãn `enum` (ví dụ kiểm chứng `ANA_01`: không ghi `enum` → `3/5` sai ở mọi mức từ `off` đến `budget=3072`; ghi rõ `enum` trong prompt → **`5/5`** ngay cả khi `enable_thinking=False`).
+> - Đồng thời **không gửi `"enum": []`** (vLLM `0.32.0` / `xgrammar` trả HTTP 500), không đổi `enable_thinking` giữa chừng trên cùng phiên tài liệu dài (trượt Prefix Cache) và không gửi lại `reasoning_content` cũ vào `messages`.
+
+### Tóm tắt kết quả đo A/B thực tế (19/12/2026, qua `qwen-gateway :18021`)
+
+Đo `C=1` tuần tự, `3` lần lặp/ca (`72` lượt chính `off` / `low_b512` / `med_b1024` + `12` lượt follow-up `med_b2048` / `med_b3072`, `0` lỗi JSON, `0` `content` rỗng):
+
+- **Không dùng `thinking_token_budget=512` (`effort=low`):** chạm trần **15/24 lượt (62,5%)**, tốn **+62%** token (`780 → 1.265`) nhưng không tăng tỷ lệ đạt (`12/24 → 12/24`) và tăng lật quyết định (`0 → 2` ca). Ngoài ra `effort=low` tốn thêm `+24` prompt tokens chỉ thị ngắn.
+- **Giữ `enable_thinking=False` (`temp=0.0`) cho kiểm định/trích xuất cố định:** rẻ nhất (`1,00×` token), `0/8` ca lật. Với ca ngoại lệ nằm cột khác (`H02`), tăng thinking lên `2048`/`3072` vẫn dao động (`2/3` rồi `0/3`, tổng cộng `3/8 = 37,5%` đúng ở các lượt `medium` không chạm trần) → nên xử lý bằng lược đồ kiểm định tách trục thay vì ép thinking.
+- **Chỉ bật `effort=medium` + `thinking_token_budget >= 2048` (`max_tokens >= 4096`) cho bài toán đa điều kiện / ranh giới:** sửa lỗi mốc biên `>= 50` ở `ANA_04` từ `0/3` (`off` & `512`) lên **`3/3`**, và tránh bị cắt ngang như `budget=1024` (`9/24 = 37,5%` chạm trần). Ở `budget=2048` và `3072`, `0/12` lượt chạm trần (mô hình tự dừng quanh `867–1.796` token).
+- **Tránh bẫy nghĩ quá (`ANA_02`):** định nghĩa rõ từng giá trị `enum` nhạy cảm trong prompt để mô hình không tự diễn giải (ở `med_b1024`, `gap_type` lật từ `PERSONAL_DATA` đúng `3/3` sang `NO_GAP` `3/3`).
 
 ### Ví dụ bật / tắt thinking qua API:
 
