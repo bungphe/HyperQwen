@@ -308,6 +308,19 @@ def test_client_payload_thinking_off_and_xml_fallback():
     assert "reasoning_effort" not in payload["chat_template_kwargs"]
     assert "reasoning_effort" not in payload
     assert "reasoning_content" not in payload["messages"][0]
+    # Khi thinking_off=True phải gửi tường minh tham số trung tính để chặn override server
+    assert payload["temperature"] == 0.0
+    assert payload["top_p"] == 1.0
+    assert payload["presence_penalty"] == 0.0
+    assert payload["frequency_penalty"] == 0.0
+    assert payload["repetition_penalty"] == 1.0
+
+    payload_seeded = client._build_payload(
+        messages=[Message(role="user", content="Test seed")],
+        enable_thinking=False,
+        seed=1234,
+    )
+    assert payload_seeded["seed"] == 1234
 
     # Khi tool_choice="none" -> bỏ tools để chống rò XML tool_call
     payload_none = client._build_payload(

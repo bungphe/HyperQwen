@@ -214,6 +214,9 @@ class QwenClient:
         top_p: Optional[float] = None,
         top_k: Optional[int] = None,
         presence_penalty: Optional[float] = None,
+        frequency_penalty: Optional[float] = None,
+        repetition_penalty: Optional[float] = None,
+        seed: Optional[int] = None,
         enable_thinking: Optional[bool] = None,
         reasoning_effort: Optional[str] = None,
         thinking_token_budget: Optional[int] = None,
@@ -231,7 +234,15 @@ class QwenClient:
             temperature = 0.0 if thinking_off else 0.6
         if presence_penalty is None:
             presence_penalty = 0.0 if thinking_off else 0.5
-        if not thinking_off:
+        if thinking_off:
+            # Gửi tường minh giá trị trung tính để chặn mặc định phía server (vd: top_p=0.95 / presence_penalty=1.5).
+            if top_p is None:
+                top_p = 1.0
+            if frequency_penalty is None:
+                frequency_penalty = 0.0
+            if repetition_penalty is None:
+                repetition_penalty = 1.0
+        else:
             if top_p is None:
                 top_p = 0.95
             if top_k is None:
@@ -243,8 +254,14 @@ class QwenClient:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
-        if presence_penalty:
+        if presence_penalty is not None:
             payload["presence_penalty"] = presence_penalty
+        if frequency_penalty is not None:
+            payload["frequency_penalty"] = frequency_penalty
+        if repetition_penalty is not None:
+            payload["repetition_penalty"] = repetition_penalty
+        if seed is not None:
+            payload["seed"] = seed
         if top_p is not None:
             payload["top_p"] = top_p
         if top_k is not None:
@@ -300,6 +317,9 @@ class QwenClient:
         top_p: Optional[float] = None,
         top_k: Optional[int] = None,
         presence_penalty: Optional[float] = None,
+        frequency_penalty: Optional[float] = None,
+        repetition_penalty: Optional[float] = None,
+        seed: Optional[int] = None,
         enable_thinking: Optional[bool] = None,
         reasoning_effort: Optional[str] = None,
         thinking_token_budget: Optional[int] = None,
@@ -323,6 +343,9 @@ class QwenClient:
             top_p=top_p,
             top_k=top_k,
             presence_penalty=presence_penalty,
+            frequency_penalty=frequency_penalty,
+            repetition_penalty=repetition_penalty,
+            seed=seed,
             enable_thinking=enable_thinking,
             reasoning_effort=reasoning_effort,
             thinking_token_budget=thinking_token_budget,

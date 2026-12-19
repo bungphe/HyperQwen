@@ -220,6 +220,8 @@ vllm:spec_decode_num_accepted_tokens_total{engine="1",model_name="m"} 5.0
 vllm:spec_decode_num_drafts_total{engine="0",model_name="m"} 10.0
 vllm:spec_decode_num_drafts_created{engine="0",model_name="m"} 1.7e+09
 vllm:spec_decode_num_drafts_total{engine="1",model_name="m"} 4.0
+vllm:spec_decode_num_draft_tokens_total{engine="0",model_name="m"} 30.0
+vllm:spec_decode_num_draft_tokens_total{engine="1",model_name="m"} 12.0
 vllm:cache_config_info{block_size="16",note="a b}"} 1.0
 vllm:num_preemptions_total 3.0
 vllm:num_requests_running{engine="0"} 2.0 1700000000000
@@ -233,7 +235,7 @@ class MetricsTests(unittest.TestCase):
         self.assertIn(("vllm:cache_config_info", '{block_size="16",note="a b}"}', 1.0), got)
         self.assertIn(("vllm:num_preemptions_total", "", 3.0), got)
         self.assertIn(("vllm:num_requests_running", '{engine="0"}', 2.0), got)
-        self.assertEqual(len(got), 9)
+        self.assertEqual(len(got), 11)
         self.assertEqual((seen[0]["method"], seen[0]["path"], seen[0]["auth"]), ("GET", "/metrics", "Bearer k"))
 
     def test_metrics_sum_engines_and_skip_created(self):
@@ -244,6 +246,10 @@ class MetricsTests(unittest.TestCase):
     def test_spec_by_name(self):
         with stub(METRICS):
             self.assertEqual(harness.spec(), (14.0, 30.0))
+            self.assertEqual(harness.spec_full(), (14.0, 30.0, 42.0))
+            d = harness.spec_delta((10.0, 20.0, 30.0), harness.spec_full())
+            self.assertAlmostEqual(d["acceptance_rate"], 10.0 / 12.0)
+            self.assertAlmostEqual(d["tokens_per_step"], 1.0 + 10.0 / 4.0)
             out = subprocess.run([sys.executable, str(REPO / "bench" / "harness.py"), "spec"],
                                  capture_output=True, check=True, text=True).stdout
         self.assertEqual(out, "14.0 30.0\n")
@@ -252,6 +258,57 @@ class MetricsTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"VLLM_API": "http://127.0.0.1:9"}):
             r = subprocess.run([sys.executable, str(REPO / "bench" / "harness.py"), "spec"], capture_output=True, text=True)
         self.assertEqual((r.returncode, r.stdout, r.stderr.count("\n")), (1, "", 1))
+
+
+class ParityAndStreamMetricsTests(unittest.TestCase):
+    def test_request_identity_normalizes_tool_call_ids_and_model(self):
+        p1 = {
+            "model": "m1",
+            "messages": [
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "call_aaa", "function": {"name": "f", "arguments": "{}"}}]},
+                {"role": "tool", "tool_call_id": "call_aaa", "content": "ok"},
+            ],
+        }
+        p2 = {
+            "model": "m2",
+            "messages": [
+                {"role": "assistant", "content": "", "tool_calls": [{"id": "call_zzz", "function": {"name": "f", "arguments": "{}"}}]},
+                {"role": "tool", "tool_call_id": "call_zzz", "content": "ok"},
+            ],
+        }
+        self.assertEqual(harness.request_identity(p1), harness.request_identity(p2))
+
+    def test_stream_chat_metrics_semantic_ttft_and_stable_prefix_decode(self):
+        sse_tool_meta = (
+            b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function"}]}}]}\n\n'
+            b'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"f","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}\n\n'
+            b'data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":40}}}\n\n'
+            b'data: [DONE]\n\n'
+        )
+        with stub(sse_tool_meta):
+            m = harness.stream_chat_metrics("/v1/chat/completions", {"messages": []}, timeout=10,
+                                            extra_headers={"X-Client": "unit-test"})
+        self.assertEqual(m["n_tool_metadata_deltas"], 1)
+        self.assertEqual(m["n_tool_deltas"], 1)
+        self.assertIsNone(m["decode_tok_s"])
+        self.assertEqual(m["decode_unavailable_reason"], "tool_call_stream_excluded")
+        self.assertIsNotNone(m["prefill_tok_s"])
+
+        sse_text = (
+            b'data: {"choices":[{"delta":{"content":"Xin "}}]}\n\n'
+            b'data: {"choices":[{"delta":{"content":"chao"}}]}\n\n'
+            b'data: {"choices":[{"delta":{"content":" ban"},"finish_reason":"stop"}]}\n\n'
+            b'data: {"choices":[],"usage":{"prompt_tokens":100,"completion_tokens":3,"prompt_tokens_details":{"cached_tokens":20}}}\n\n'
+            b'data: [DONE]\n\n'
+        )
+        with stub(sse_text):
+            mt = harness.stream_chat_metrics("/v1/chat/completions", {"messages": []}, timeout=10,
+                                             token_counter=lambda s: [ord(ch) for ch in s])
+        self.assertEqual(mt["content"], "Xin chao ban")
+        self.assertEqual(mt["cached_tokens"], 20)
+        self.assertIsNotNone(mt["ttft_s"])
+        self.assertIsNotNone(mt["prefill_tok_s"])
+        self.assertIsNotNone(mt["decode_tok_s"])
 
 
 if __name__ == "__main__":
